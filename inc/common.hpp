@@ -10,6 +10,7 @@ using u16 = std::uint16_t;
 using u32 = std::uint32_t;
 
 inline constexpr int pattern_length = 7;
+inline constexpr int win_length = 5;
 
 enum class ret {
     Okay,

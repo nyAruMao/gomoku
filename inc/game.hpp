@@ -5,6 +5,7 @@
 
 #include <array>
 #include <iosfwd>
+#include <memory>
 #include <optional>
 #include <stack>
 #include <utility>
@@ -23,6 +24,8 @@ enum class GameMode : u8{
     PVP,
 };
 
+class Renderer;
+
 class Game {
 private:
     using Scores = std::array<double, 2>;
@@ -36,18 +39,21 @@ private:
     Player player2;
     Scores scores_{};
     std::stack<std::pair<Move, Scores>> history_;
+    std::unique_ptr<Renderer> renderer_;
 
     const Player &player_for(bool side) const;
     Scores eval_delta(const Board::Views &views) const;
-    std::optional<Move> search(const Player &player) const;
-    std::optional<Move> get_move(const Player &player, std::istream &input, std::ostream &output) const;
-    void render(std::ostream &output) const;
+    ret play(Renderer &renderer);
 public:
     Game();
-    Game(GameMode mode, Params first, Params second);
+    explicit Game(GameMode mode, Params first = Params::mock(), Params second = Params::mock());
+    explicit Game(std::unique_ptr<Renderer> renderer, GameMode mode = GameMode::PVP,
+                  Params first = Params::mock(), Params second = Params::mock());
+    ~Game();
 
     ret make_move(Move move);
     ret recall_move();
+    std::optional<Move> search();
 
     GameState state() const { return game_state_; }
     std::optional<bool> winner() const { return winner_; }
@@ -57,6 +63,6 @@ public:
     // Positive scores favor the requested side, using that player's weights.
     double eval(bool side) const;
 
-    void start();
+    ret start();
     void start(std::istream &input, std::ostream &output);
 };

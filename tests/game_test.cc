@@ -6,6 +6,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -204,13 +205,115 @@ TEST(TerminalTest, AnnouncesTheWinnerAndStopsReadingMoves) {
 }
 
 TEST(TerminalTest, BotGamePlaysToCompletionWithNoInput) {
-    Game game(GameMode::BVB, {}, {});
+    Game game(GameMode::BVB);
+    for (int x = 0; x < 4; ++x) {
+        ASSERT_EQ(game.make_move(move_at(x, 0, false)), ret::Okay);
+        ASSERT_EQ(game.make_move(move_at(2 * x, 14, true)), ret::Okay);
+    }
     std::istringstream input;
     std::ostringstream output;
     game.start(input, output);
 
     EXPECT_EQ(game.state(), GameState::FINISHED);
-    EXPECT_NE(output.str().find("wins."), std::string::npos);
+    EXPECT_NE(output.str().find("Black bot plays 4 0."), std::string::npos);
+    EXPECT_NE(output.str().find("Black wins."), std::string::npos);
+}
+
+TEST(SearchTest, OpensInTheCenterWithoutPlayingTheMove) {
+    Game game;
+    const auto before = snapshot(game);
+    const auto move = game.search();
+    ASSERT_TRUE(move);
+    EXPECT_EQ(move->x, board_size / 2);
+    EXPECT_EQ(move->y, board_size / 2);
+    EXPECT_FALSE(move->side);
+    EXPECT_EQ(snapshot(game), before);
+}
+
+TEST(SearchTest, TakesAnImmediateWinAndLeavesThePositionIntact) {
+    Game game;
+    for (int x = 0; x < 4; ++x) {
+        ASSERT_EQ(game.make_move(move_at(x, 0, false)), ret::Okay);
+        ASSERT_EQ(game.make_move(move_at(2 * x, 14, true)), ret::Okay);
+    }
+    const auto before = snapshot(game);
+
+    const auto move = game.search();
+    ASSERT_TRUE(move);
+    EXPECT_EQ(move->x, 4);
+    EXPECT_EQ(move->y, 0);
+    EXPECT_FALSE(move->side);
+    EXPECT_EQ(snapshot(game), before);
+    ASSERT_EQ(game.make_move(*move), ret::Okay);
+    EXPECT_EQ(game.winner(), std::optional<bool>(false));
+    EXPECT_FALSE(game.search().has_value());
+}
+
+TEST(SearchTest, BlocksTheOpponentsImmediateWin) {
+    Game game;
+    for (int x = 0; x < 4; ++x) {
+        ASSERT_EQ(game.make_move(move_at(2 * x, 14, false)), ret::Okay);
+        ASSERT_EQ(game.make_move(move_at(x, 0, true)), ret::Okay);
+    }
+    const auto before = snapshot(game);
+
+    const auto move = game.search();
+    ASSERT_TRUE(move);
+    EXPECT_EQ(move->x, 4);
+    EXPECT_EQ(move->y, 0);
+    EXPECT_FALSE(move->side);
+    EXPECT_EQ(snapshot(game), before);
+}
+
+TEST(ParamsTest, MockWeightsRewardUnblockedThreats) {
+    const auto params = Params::mock();
+    const auto code = [](std::string_view cells) {
+        int result = 0;
+        for (char cell : cells) {
+            result = 3 * result + cell - '0';
+        }
+        return result;
+    };
+
+    EXPECT_GT(params.eval(code("0011100")), params.eval(code("0001000")));
+    EXPECT_GT(params.eval(code("0011100")), params.eval(code("0211120")));
+    EXPECT_EQ(params.eval(code("0011100")), -params.eval(code("0022200")));
+}
+
+TEST(ParamsTest, TrainingFeaturesMatchTheGameScoresAtEdges) {
+    const auto params = Params::mock();
+    Game game(GameMode::PVP, params, params);
+    Board board;
+    Params::Features features{};
+    constexpr Move moves[] = {{0, 4, false}, {14, 4, true}, {1, 3, false}, {13, 3, true},
+                              {2, 2, false}, {12, 2, true}, {7, 7, false}, {6, 7, true},
+                              {4, 0, false}, {14, 14, true}};
+    for (const auto move : moves) {
+        ASSERT_EQ(game.make_move(move), ret::Okay);
+        Params::update_features(features, board.make_move(move));
+        EXPECT_EQ(params.eval(features), game.eval(false));
+        EXPECT_EQ(-params.eval(features), game.eval(true));
+    }
+}
+
+TEST(ParamsTest, LearningMovesEvaluationTowardTheOutcome) {
+    Board board;
+    Params::Features features{};
+    Params::update_features(features, board.make_move({7, 7, false}));
+    const auto initial = Params::mock();
+    auto win = initial;
+    auto loss = initial;
+    auto draw = initial;
+    const double score = initial.eval(features);
+    ASSERT_GT(score, 0);
+
+    win.learn(features, 1.0);
+    loss.learn(features, 0.0);
+    draw.learn(features, 0.5);
+
+    EXPECT_GT(win.eval(features), score);
+    EXPECT_LT(loss.eval(features), draw.eval(features));
+    EXPECT_LT(draw.eval(features), score);
 }
 
 } // namespace

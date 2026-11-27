@@ -1,9 +1,7 @@
 #include "game.hpp"
+#include "render.hpp"
 
 #include <algorithm>
-#include <iomanip>
-#include <iostream>
-#include <sstream>
 #include <string>
 
 namespace {
@@ -19,20 +17,27 @@ bool makes_five(const Board::View &view) {
     while (right + 1 < length && view.after[right + 1] == stone) {
         ++right;
     }
-    return right - left + 1 >= 5;
+    return right - left + 1 >= win_length;
 }
 
-const char *side_name(bool side) {
-    return side ? "White" : "Black";
-}
+struct RendererSession {
+    Renderer &renderer;
+    ~RendererSession() { renderer.close(); }
+};
 
 } // namespace
 
-Game::Game() : Game(GameMode::PVP, {}, {}) {}
+Game::Game() : Game(GameMode::PVP) {}
 
 Game::Game(GameMode mode, Params first, Params second)
+    : Game(nullptr, mode, std::move(first), std::move(second)) {}
+
+Game::Game(std::unique_ptr<Renderer> renderer, GameMode mode, Params first, Params second)
     : player1(mode != GameMode::BVB, flip_a_coin(), std::move(first)),
-      player2(mode == GameMode::PVP, !player1.isfirst(), std::move(second)) {}
+      player2(mode == GameMode::PVP, !player1.isfirst(), std::move(second)),
+      renderer_(std::move(renderer)) {}
+
+Game::~Game() = default;
 
 const Player &Game::player_for(bool side) const {
     return player1.isfirst() == !side ? player1 : player2;
@@ -80,67 +85,46 @@ double Game::eval(bool side) const {
     return scores_[side];
 }
 
-void Game::start() {
-    start(std::cin, std::cout);
+ret Game::start() {
+    if (!renderer_) {
+        renderer_ = terminal::make_renderer();
+    }
+    return play(*renderer_);
 }
 
 void Game::start(std::istream &input, std::ostream &output) {
-    render(output);
-    while (game_state_ == GameState::PLAYING) {
-        const auto move = get_move(player_for(side_to_move()), input, output);
+    const auto renderer = terminal::make_renderer(input, output);
+    play(*renderer);
+}
+
+ret Game::play(Renderer &renderer) {
+    if (renderer.open() != ret::Okay) {
+        return ret::Failed;
+    }
+    const RendererSession session{renderer};
+
+    renderer.draw(board_, std::nullopt);
+    while (state() == GameState::PLAYING) {
+        const bool side = side_to_move();
+        const bool human = player_for(side).ishuman();
+        const auto move = human ? renderer.read_move(side) : search();
         if (!move) {
-            return;
+            return ret::Okay;
         }
         if (make_move(*move) != ret::Okay) {
-            output << "That square is occupied.\n";
+            renderer.status("That square is occupied.");
             continue;
         }
-        render(output);
-    }
-    if (winner_) {
-        output << side_name(*winner_) << " wins.\n";
-    } else {
-        output << "Draw.\n";
-    }
-}
-
-std::optional<Move> Game::get_move(const Player &player, std::istream &input, std::ostream &output) const {
-    if (!player.ishuman()) {
-        return search(player);
-    }
-
-    for (;;) {
-        output << side_name(!player.isfirst()) << " (x y, or q to quit)> " << std::flush;
-        std::string line;
-        if (!std::getline(input, line)) {
-            return std::nullopt;
+        renderer.draw(board_, move);
+        if (human) {
+            renderer.status({});
+        } else {
+            renderer.status(std::string(terminal::side_name(side)) + " bot plays " +
+                            std::to_string(move->x) + ' ' + std::to_string(move->y) + '.');
         }
-        std::istringstream command(line);
-        int x, y;
-        std::string extra;
-        if ((command >> x >> y) && !(command >> extra) &&
-            x >= 0 && x < board_size && y >= 0 && y < board_size) {
-            return Move{static_cast<u8>(x), static_cast<u8>(y), !player.isfirst()};
-        }
-        if (line == "q") {
-            return std::nullopt;
-        }
-        output << "Enter two coordinates from 0 to " << board_size - 1 << ".\n";
     }
-}
-
-void Game::render(std::ostream &output) const {
-    constexpr char stones[] = {'.', 'X', 'O'};
-    output << "   ";
-    for (int x = 0; x < board_size; ++x) {
-        output << std::setw(3) << x;
-    }
-    output << '\n';
-    for (int y = 0; y < board_size; ++y) {
-        output << std::setw(2) << y << ' ';
-        for (int x = 0; x < board_size; ++x) {
-            output << std::setw(3) << stones[board_.at(x, y)];
-        }
-        output << '\n';
-    }
+    const auto result = winner();
+    renderer.status(result ? std::string(terminal::side_name(*result)) + " wins." : "Draw.");
+    renderer.finish();
+    return ret::Okay;
 }

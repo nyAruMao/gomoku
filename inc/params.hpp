@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common.hpp"
+#include "board.hpp"
 
 #include <algorithm>
 #include <array>
@@ -68,7 +68,16 @@ class Params {
 private:
     std::array<double, weight_size> weight_{};
 public:
+    // Signed pattern counts from Black's perspective, scaled by two for edge windows.
+    using Features = std::array<int, weight_size>;
+
+    static Params mock();
+    static void update_features(Features &features, const Board::Views &views);
     ret load(const std::string &fname);
+    ret save(const std::string &fname) const;
     // Base-3 digits are 0 for empty, 1 for own, and 2 for opponent.
     double eval(int pattern) const;
+    double eval(const Features &features) const;
+    // Black's outcome is 1 for a win, 0 for a loss, and 0.5 for a draw.
+    void learn(const Features &features, double black_outcome);
 };
