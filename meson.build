@@ -1,4 +1,4 @@
-project('gokumo', 'cpp', meson_version: '>=1.3.0', default_options: ['cpp_std=c++20'])
+project('gomoku', 'cpp', meson_version: '>=1.3.0', default_options: ['cpp_std=c++20', 'optimization=3'])
 
 inc_dir = include_directories('inc')
 ncurses = dependency('ncursesw', 'ncurses')
@@ -13,6 +13,7 @@ game_lib = static_library(
   include_directories: inc_dir,
   dependencies: ncurses,
 )
+
 game_dep = declare_dependency(link_with: game_lib, include_directories: inc_dir, dependencies: ncurses)
 
 executable('demo', 'src/main.cc', dependencies: game_dep)

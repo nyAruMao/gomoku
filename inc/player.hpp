@@ -10,7 +10,7 @@ private:
     bool first_; //black first
     bool ishuman_{};
 public:
-    u8 search_depth{4};
+    u8 search_depth{10};
 
     explicit Player(bool ishuman = false, bool first = false, Params params = {})
         : params_(std::move(params)), first_(first), ishuman_(ishuman) {}
