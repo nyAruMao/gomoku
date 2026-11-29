@@ -1,7 +1,4 @@
 build/
-/subprojects/.wraplock
-/subprojects/googletest-1.17.0/
-/subprojects/packagecache/
 .*
 
 !.gitignore

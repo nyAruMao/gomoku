@@ -6,11 +6,10 @@
 #include <functional>
 #include <limits>
 #include <span>
-#include <stdexcept>
 
 namespace {
 
-constexpr int neighbor_radius = 2;
+constexpr int neighbor_radius = 1;
 constexpr double win_score = 1'000'000'000;
 constexpr double infinity = std::numeric_limits<double>::infinity();
 
@@ -24,13 +23,11 @@ class SearchMove {
 
 public:
     SearchMove(Game &game, Move move) : game_(game) {
-        if (game_.make_move(move) != ret::Okay) {
-            throw std::logic_error("Search generated an illegal move");
-        }
+        [[maybe_unused]] const auto result = game_.make_move(move);
+        ASSERT(result == ret::Okay, "Search produced an illegal move");
     }
     SearchMove(const SearchMove &) = delete;
     SearchMove &operator=(const SearchMove &) = delete;
-
     ~SearchMove() {
         [[maybe_unused]] const auto result = game_.recall_move();
         ASSERT(result == ret::Okay, "Search could not undo its move");
